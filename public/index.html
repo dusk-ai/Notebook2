@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Controle de Parcelas - Notebook</title>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="icon" href="/favicon.ico" type="image/x-icon">
+</head>
+<body>
+
+
+    <div class="crop-container">
+        <div class="form-area">
+            <h2>Status das Parcelas</h2>
+            <p>Marque as parcelas pagas e acompanhe seu progresso.</p>
+
+            <div class="controls">
+                <div class="status-info">
+                    <div class="status-badge status-paid">
+                        Pagas: <span id="pagas-count">0</span>
+                    </div>
+                    <div class="status-badge status-pending">
+                        Pendentes: <span id="pendentes-count">0</span>
+                    </div>
+                </div>
+                <button class="btn-primary" onclick="resetarDados()">
+                    Resetar Tudo
+                </button>
+            </div>
+
+            <div class="crop-info">
+                <h3>Informações Importantes</h3>
+                <ul>
+                    <li>Marque a caixa ao lado da parcela para indicar que foi paga.</li>
+                    <li>O status é salvo automaticamente.</li>
+                    <li>Use o botão "Resetar Tudo" para limpar todos os dados.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="preview-area">
+            <div id="loading" class="loading">
+                Carregando dados...
+            </div>
+            <div id="error" class="error" style="display: none;">
+                Erro ao carregar dados. Tente recarregar a página.
+            </div>
+            <table id="parcelas-table" style="display: none;">
+                <thead>
+                    <tr>
+                        <th>Nº da Parcela</th>
+                        <th>Mês/Ano</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody id="parcelas-tbody">
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+
+
+    <script>
+        let parcelas = [];
+
+        // Carregar dados ao inicializar a página
+        document.addEventListener("DOMContentLoaded", function() {
+            carregarParcelas();
+            checkDarkMode(); // Verifica o tema escuro ao carregar
+        });
+
+        // Função para carregar parcelas do servidor
+        async function carregarParcelas() {
+            try {
+                const response = await fetch("/api/parcelas");
+                if (!response.ok) {
+                    throw new Error("Erro ao carregar dados");
+                }
+                const data = await response.json();
+                parcelas = data.parcelas;
+                renderizarTabela();
+                atualizarContadores();
+                
+                document.getElementById("loading").style.display = "none";
+                document.getElementById("parcelas-table").style.display = "table";
+                document.getElementById("error").style.display = "none";
+            } catch (error) {
+                console.error("Erro:", error);
+                document.getElementById("loading").style.display = "none";
+                document.getElementById("error").style.display = "block";
+            }
+        }
+
+        // Função para renderizar a tabela
+        function renderizarTabela() {
+            const tbody = document.getElementById("parcelas-tbody");
+            tbody.innerHTML = "";
+
+            parcelas.forEach(parcela => {
+                const row = document.createElement("tr");
+                if (parcela.pago) {
+                    row.classList.add("row-paid");
+                }
+
+                row.innerHTML = `
+                    <td>${parcela.id}</td>
+                    <td>${parcela.mes}</td>
+                    <td>
+                        <div class="checkbox-container">
+                            <label class="custom-checkbox">
+                                <input type="checkbox" 
+                                       ${parcela.pago ? "checked" : ""} 
+                                       onchange="toggleParcela(${parcela.id})">
+                                <span class="checkmark"></span>
+                            </label>
+                        </div>
+                    </td>
+                `;
+
+                tbody.appendChild(row);
+            });
+        }
+
+        // Função para alternar status da parcela
+        async function toggleParcela(id) {
+            try {
+                const response = await fetch(`/api/parcelas/${id}/toggle`, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    }
+                });
+
+                if (!response.ok) {
+                    throw new Error("Erro ao atualizar parcela");
+                }
+
+                const result = await response.json();
+                
+                // Atualizar dados locais
+                const parcela = parcelas.find(p => p.id === id);
+                if (parcela) {
+                    parcela.pago = result.parcela.pago;
+                }
+
+                renderizarTabela();
+                atualizarContadores();
+            } catch (error) {
+                console.error("Erro:", error);
+                alert("Erro ao atualizar parcela. Tente novamente.");
+                // Recarregar dados em caso de erro
+                carregarParcelas();
+            }
+        }
+
+        // Função para atualizar contadores
+        function atualizarContadores() {
+            const pagas = parcelas.filter(p => p.pago).length;
+            const pendentes = parcelas.length - pagas;
+
+            document.getElementById("pagas-count").textContent = pagas;
+            document.getElementById("pendentes-count").textContent = pendentes;
+        }
+
+        // Função para resetar todos os dados
+        async function resetarDados() {
+            if (!confirm("Tem certeza que deseja resetar todos os dados? Esta ação não pode ser desfeita.")) {
+                return;
+            }
+
+            try {
+                const response = await fetch("/api/parcelas/reset", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    }
+                });
+
+                if (!response.ok) {
+                    throw new Error("Erro ao resetar dados");
+                }
+
+                alert("Dados resetados com sucesso!");
+                carregarParcelas();
+            } catch (error) {
+                console.error("Erro:", error);
+                alert("Erro ao resetar dados. Tente novamente.");
+            }
+        }
+
+
+        // Verificar se o navegador prefere tema escuro
+        function checkDarkMode() {
+            if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+                document.body.classList.add("dark-mode");
+            } else {
+                document.body.classList.remove("dark-mode");
+            }
+        }
+        
+        // Ouvir mudanças de preferência de tema
+        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", checkDarkMode);
+    </script>
+</body>
+</html>
